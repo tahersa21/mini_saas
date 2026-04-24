@@ -280,7 +280,6 @@ export interface CreateCheckoutInput {
   webhook_endpoint?: string;
   customer_id?: string;
   description?: string;
-  language?: "ar" | "en" | "fr";
   payment_method?: "edahabia" | "cib";
   pass_fees_to_customer?: boolean;
   metadata?: Record<string, unknown>;

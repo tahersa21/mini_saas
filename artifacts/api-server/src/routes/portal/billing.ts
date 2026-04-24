@@ -80,7 +80,6 @@ router.post("/portal/billing/topup", async (req, res): Promise<void> => {
       failure_url: failureUrl,
       webhook_endpoint: webhookUrl,
       description: `AI Gateway top-up · user #${userId} · ${amountInt} DZD → $${amountUsd.toFixed(2)} credits`,
-      language: "ar",
       pass_fees_to_customer: true,
       metadata: { userId, amountUsd, exchangeRate: settings.dzdToUsdRate },
     });
@@ -199,7 +198,6 @@ router.post("/portal/billing/plan-checkout", async (req, res): Promise<void> => 
       failure_url: failureUrl,
       webhook_endpoint: webhookUrl,
       description: `AI Gateway · ${plan.name} plan · user #${userId} · ${amountDzd} DZD`,
-      language: "ar",
       pass_fees_to_customer: true,
       metadata: { userId, planId: pid, purpose: "plan_upgrade", amountUsd, exchangeRate: settings.dzdToUsdRate },
     });
