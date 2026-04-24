@@ -12,7 +12,7 @@ const trackRateLimit = rateLimit({
   max: 30,
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req) => ipKeyGenerator(req) + ":track",
+  keyGenerator: (req) => ipKeyGenerator(req.ip ?? "") + ":track",
   skipFailedRequests: true,
 });
 

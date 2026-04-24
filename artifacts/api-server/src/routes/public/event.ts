@@ -11,7 +11,7 @@ const eventRateLimit = rateLimit({
   max: 60,
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req) => ipKeyGenerator(req) + ":event",
+  keyGenerator: (req) => ipKeyGenerator(req.ip ?? "") + ":event",
   skipFailedRequests: true,
 });
 

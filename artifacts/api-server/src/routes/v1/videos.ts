@@ -210,7 +210,7 @@ router.post("/v1/videos", videoBodyParser, requireApiKey, async (req, res): Prom
     // Friendly error message for known limits
     let message = result.error;
     if (/duration/i.test(result.error) && /must|exceed|max/i.test(result.error)) {
-      message = `${reverseMapModel(veoModel)} (powered by ${veoModel}) supports up to ${maxDuration} seconds. ${result.error}`;
+      message = `${reverseMapModel(veoModel)} (powered by ${veoModel}) supports up to ${Math.max(...validDurations)} seconds. ${result.error}`;
     }
     // Rewrite Vertex transient failures (503/UNAVAILABLE etc.) into a clear,
     // actionable message — and surface them as 503 (not 502) so OpenAI clients

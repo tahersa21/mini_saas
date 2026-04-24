@@ -10,7 +10,7 @@ const chatRateLimit = rateLimit({
   max: 20,
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req) => ipKeyGenerator(req) + ":public-chat",
+  keyGenerator: (req) => ipKeyGenerator(req.ip ?? "") + ":public-chat",
   message: { error: "Too many messages. Please wait a few minutes." },
 });
 
