@@ -9,7 +9,7 @@ import { eq } from "drizzle-orm";
 import { db, systemSettingsTable } from "@workspace/db";
 
 const DEFAULTS = {
-  dzd_to_usd_rate: 135,
+  dzd_to_usd_rate: 250,
   min_topup_dzd: 500,
   max_topup_dzd: 500_000,
 } as const;
