@@ -31,6 +31,7 @@ const AdminAuditLog = lazy(() => import("@/pages/admin/AuditLog"));
 const AdminPromoCodes = lazy(() => import("@/pages/admin/PromoCodes"));
 const AdminReferrals = lazy(() => import("@/pages/admin/Referrals"));
 const AdminSettings = lazy(() => import("@/pages/admin/Settings"));
+const AdminPayments = lazy(() => import("@/pages/admin/Payments"));
 const AdminIncidents = lazy(() => import("@/pages/admin/Incidents"));
 const AdminTraffic = lazy(() => import("@/pages/admin/Traffic"));
 
@@ -121,6 +122,7 @@ function AdminRoutes() {
               <Route path="promo-codes" element={<AdminPromoCodes />} />
               <Route path="referrals" element={<AdminReferrals />} />
               <Route path="settings" element={<AdminSettings />} />
+              <Route path="payments" element={<AdminPayments />} />
               <Route path="incidents" element={<AdminIncidents />} />
               <Route path="traffic" element={<AdminTraffic />} />
             </Routes>

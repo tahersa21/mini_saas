@@ -3,7 +3,7 @@ import { NavLink } from "react-router-dom";
 import {
   LayoutDashboard, Users, Key, BarChart3, Settings, LogOut, Cloud,
   Moon, Sun, Languages, DollarSign, Shield, Tag, SlidersHorizontal,
-  AlertTriangle, Gift, Activity, Zap,
+  AlertTriangle, Gift, Activity, Zap, CreditCard,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { useNavigate } from "react-router-dom";
@@ -32,6 +32,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
     { name: t("nav.promoCodes"),  href: "/admin/promo-codes",  icon: Tag,             exact: false },
     { name: isAr ? "الإحالة" : "Referrals", href: "/admin/referrals", icon: Gift,    exact: false },
     { name: t("nav.incidents") || "Incidents", href: "/admin/incidents", icon: AlertTriangle, exact: false },
+    { name: isAr ? "المدفوعات" : "Payments",  href: "/admin/payments",  icon: CreditCard,      exact: false },
     { name: "Settings",           href: "/admin/settings",     icon: SlidersHorizontal, exact: false },
   ];
 
