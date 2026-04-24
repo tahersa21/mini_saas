@@ -29,7 +29,10 @@ import portalDocsRouter from "./portal/docs";
 import portalBillingRouter from "./portal/billing";
 import portalReferralsRouter from "./portal/referrals";
 import adminChargilyRouter from "./admin/chargily";
+import adminSpaceremitRouter from "./admin/spaceremit";
 import chargilyWebhookRouter from "./webhooks/chargily";
+import spaceremitWebhookRouter from "./webhooks/spaceremit";
+import portalSpaceremitBillingRouter from "./portal/spaceremitBilling";
 
 import statusRouter from "./status";
 import publicChatRouter from "./public/chat";
@@ -89,6 +92,7 @@ router.use(adminSettingsRouter);
 router.use(adminIncidentsRouter);
 router.use(adminTwoFaRouter);
 router.use(adminChargilyRouter);
+router.use(adminSpaceremitRouter);
 router.use(adminReferralsRouter);
 router.use(adminTrafficRouter);
 
@@ -115,10 +119,12 @@ router.use(portalWebhooksRouter);
 router.use(portalLogsRouter);
 router.use(portalOrganizationsRouter);
 router.use(portalBillingRouter);
+router.use(portalSpaceremitBillingRouter);
 router.use(portalReferralsRouter);
 
-// Webhook receivers (no auth — verified via HMAC inside the handler).
+// Webhook receivers (no auth — verified by re-calling the provider API inside the handler).
 router.use(chargilyWebhookRouter);
+router.use(spaceremitWebhookRouter);
 
 // V1 proxy routes — api key auth is applied inline per route
 import { captureRequestResponse } from "../middlewares/logCapture";

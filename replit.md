@@ -41,7 +41,7 @@ Includes a full admin dashboard and a developer self-service portal, with Arabic
 
 ---
 
-## DB Schema (21 tables)
+## DB Schema (23 tables)
 
 | Table | Purpose |
 |---|---|
@@ -63,6 +63,8 @@ Includes a full admin dashboard and a developer self-service portal, with Arabic
 | `organization_members` | Composite-PK org↔user with role enum (owner / admin / developer / viewer) |
 | `organization_invites` | Pending email invites with token + expiry, accepted-at timestamp |
 | `payment_intents` | Chargily Pay V2 top-up intents (DZD→USD, status pending/paid/failed/canceled/expired/refunded/disputed) |
+| `spaceremit_payment_intents` | Spaceremit USD top-up intents (status pending/verified/credited/failed, statusTag A/B/D/E/T) |
+| `spaceremit_callback_events` | Spaceremit server-to-server callback log (unique paymentId for idempotency) |
 | `chargily_webhook_events` | Webhook event ledger (UNIQUE on eventId — replay protection) |
 | `referral_earnings` | Per-payment referral commissions. UNIQUE(`source_type`, `source_id`) for race-safe idempotency. Status: `pending`→`available`→`redeemed` (or `reversed` on refund/dispute). Basis = **actual USD paid** (NOT credit value granted) |
 | `page_visits` | Anonymous landing page visits — `page`, `referrer`, `ip_hash`, `ip`, `device`, `language`, `screen_width`, `visited_at`. Used by admin traffic dashboard |
@@ -288,9 +290,9 @@ pnpm -r typecheck                             # All 8 packages (0 errors)
 
 ## Payment / Credit Top-up
 
-**Live**: Chargily Pay V2 (Algerian gateway, DZD→USD). See Session 32 for full details. Required secrets: `CHARGILY_SECRET_KEY`, `CHARGILY_WEBHOOK_SECRET`, `CHARGILY_MODE` (`test`|`live`).
+**Chargily Pay V2** (Algerian gateway, DZD→USD). Required secrets: `CHARGILY_SECRET_KEY`, `CHARGILY_WEBHOOK_SECRET`, `CHARGILY_MODE` (`test`|`live`). Webhook URL: `https://<domain>/api/webhooks/chargily`.
 
-**Webhook URL** to configure in Chargily dashboard: `https://<your-domain>/webhooks/chargily`.
+**Spaceremit** (USD direct). Client-side embedded JS form. On success, `SP_SUCCESSFUL_PAYMENT(code)` fires; server verifies via `POST https://spaceremit.com/api/v2/payment_info/` with private key. Keys stored in `system_settings` (private key encrypted). Settings: `spaceremit_enabled`, `spaceremit_mode` (test/live), `spaceremit_min_topup_usd`, `spaceremit_max_topup_usd`. Callback URL: `https://<domain>/api/webhooks/spaceremit`.
 
 Stripe was previously dismissed; not in use. Do **not** hardcode any payment credentials.
 
