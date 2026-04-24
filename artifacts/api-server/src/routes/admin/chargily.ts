@@ -37,13 +37,13 @@ function sanitizeBaseUrl(raw: string | null | undefined): string | null {
  */
 async function buildWebhookUrl(req: { protocol: string; hostname: string }): Promise<string> {
   const fromSetting = sanitizeBaseUrl(await getSettingValue("app_base_url"));
-  if (fromSetting) return `${fromSetting}/webhooks/chargily`;
+  if (fromSetting) return `${fromSetting}/api/webhooks/chargily`;
   const fromEnv = sanitizeBaseUrl(process.env.APP_BASE_URL);
-  if (fromEnv) return `${fromEnv}/webhooks/chargily`;
+  if (fromEnv) return `${fromEnv}/api/webhooks/chargily`;
   const proto = req.protocol === "http" || req.protocol === "https" ? req.protocol : "https";
   const host = req.hostname;
   if (!host) return "Configure app_base_url in settings to generate webhook URL";
-  return `${proto}://${host}/webhooks/chargily`;
+  return `${proto}://${host}/api/webhooks/chargily`;
 }
 
 const router: IRouter = Router();

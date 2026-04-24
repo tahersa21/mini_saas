@@ -69,7 +69,7 @@ router.post("/portal/billing/topup", async (req, res): Promise<void> => {
   const baseUrl = (process.env.PUBLIC_BASE_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
   const successUrl = `${baseUrl}/portal/billing/result?status=success`;
   const failureUrl = `${baseUrl}/portal/billing/result?status=failure`;
-  const webhookUrl = `${baseUrl}/webhooks/chargily`;
+  const webhookUrl = `${baseUrl}/api/webhooks/chargily`;
 
   let checkout;
   try {
@@ -187,7 +187,7 @@ router.post("/portal/billing/plan-checkout", async (req, res): Promise<void> => 
   const baseUrl = (process.env.PUBLIC_BASE_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
   const successUrl = `${baseUrl}/portal/billing/result?status=success&purpose=plan`;
   const failureUrl = `${baseUrl}/portal/billing/result?status=failure&purpose=plan`;
-  const webhookUrl = `${baseUrl}/webhooks/chargily`;
+  const webhookUrl = `${baseUrl}/api/webhooks/chargily`;
 
   let checkout;
   try {
