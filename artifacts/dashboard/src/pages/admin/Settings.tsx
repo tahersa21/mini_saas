@@ -4,7 +4,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Loader2, Save, Mail, CheckCircle2, Send, Globe, Video, Plus, Trash2, ShieldCheck, KeyRound, Copy, Webhook, Power, ShieldAlert, BarChart3 } from "lucide-react";
+import { Loader2, Save, Mail, CheckCircle2, Send, Globe, Video, Plus, Trash2, ShieldCheck, KeyRound, Copy, Webhook, Power, ShieldAlert, BarChart3, RefreshCw, CreditCard } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 
@@ -460,6 +461,8 @@ export default function AdminSettings() {
       <GitHubOAuthCard />
 
       <ChargilySecretsCard />
+
+      <ChargilyIntentsCard />
 
       <MetaPixelCard />
 
@@ -1211,6 +1214,126 @@ function ChargilySecretsCard() {
             </Button>
           </>
         ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
+interface PaymentIntent {
+  id: number;
+  userId: number;
+  chargilyCheckoutId: string;
+  amountDzd: number;
+  amountUsd: string;
+  status: string;
+  mode: string;
+  metadata: string | null;
+  createdAt: string;
+  checkoutUrl: string;
+}
+
+function ChargilyIntentsCard() {
+  const { toast } = useToast();
+  const [intents, setIntents] = useState<PaymentIntent[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [fulfilling, setFulfilling] = useState<number | null>(null);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/admin/billing/chargily/intents?status=pending&limit=50`, { credentials: "include" });
+      const data = (await res.json()) as PaymentIntent[];
+      setIntents(Array.isArray(data) ? data : []);
+    } catch {
+      toast({ title: "Error", description: "Could not load payment intents", variant: "destructive" });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { void load(); }, []);
+
+  const fulfill = async (id: number) => {
+    if (!confirm(`Manually fulfill intent #${id}? This will upgrade the plan or credit the user as if the webhook was received.`)) return;
+    setFulfilling(id);
+    try {
+      const res = await fetch(`${API_BASE}/api/admin/billing/chargily/intents/${id}/fulfill`, { method: "POST", credentials: "include" });
+      const data = (await res.json()) as { ok?: boolean; message?: string; error?: string };
+      if (!res.ok) {
+        toast({ title: "Error", description: data.error ?? "Fulfill failed", variant: "destructive" });
+      } else {
+        toast({ title: "Done", description: data.message ?? "Intent fulfilled" });
+        void load();
+      }
+    } catch {
+      toast({ title: "Error", description: "Network error", variant: "destructive" });
+    } finally {
+      setFulfilling(null);
+    }
+  };
+
+  const purposeOf = (intent: PaymentIntent) => {
+    try {
+      const m = intent.metadata ? JSON.parse(intent.metadata) as { purpose?: string; planName?: string } : null;
+      if (m?.purpose === "plan_upgrade") return `Plan upgrade${m.planName ? ` (${m.planName})` : ""}`;
+    } catch { /* */ }
+    return "Top-up";
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <CreditCard className="h-5 w-5" />
+          Pending Payment Intents
+        </CardTitle>
+        <CardDescription>
+          Payments confirmed by Chargily but not yet processed by webhook. Use "Fulfill" to manually activate the plan or credit the user.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <div className="flex justify-end mb-3">
+          <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
+            <RefreshCw className={`h-4 w-4 mr-2 ${loading ? "animate-spin" : ""}`} />
+            Refresh
+          </Button>
+        </div>
+        {loading ? (
+          <div className="flex items-center justify-center py-8">
+            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+          </div>
+        ) : intents.length === 0 ? (
+          <p className="text-sm text-muted-foreground text-center py-6">No pending intents — all payments have been processed.</p>
+        ) : (
+          <div className="space-y-3">
+            {intents.map((intent) => (
+              <div key={intent.id} className="flex items-center justify-between rounded-lg border p-3 gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-sm font-medium">Intent #{intent.id}</span>
+                    <Badge variant="outline" className="text-xs">{intent.mode}</Badge>
+                    <Badge variant="secondary" className="text-xs">{purposeOf(intent)}</Badge>
+                  </div>
+                  <div className="text-xs text-muted-foreground mt-1">
+                    User #{intent.userId} · {intent.amountDzd.toLocaleString()} DZD · ${Number(intent.amountUsd).toFixed(4)} USD
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    {new Date(intent.createdAt).toLocaleString()}
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  variant="default"
+                  onClick={() => void fulfill(intent.id)}
+                  disabled={fulfilling === intent.id}
+                >
+                  {fulfilling === intent.id ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <CheckCircle2 className="h-3 w-3 mr-1" />}
+                  Fulfill
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
       </CardContent>
     </Card>
   );

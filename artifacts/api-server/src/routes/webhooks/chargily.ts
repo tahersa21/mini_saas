@@ -42,13 +42,30 @@ router.post(
     const rawBody = req.body as Buffer;
     const signature = req.headers["signature"] as string | undefined;
 
+    // Log every incoming webhook attempt for debugging purposes
+    logger.info(
+      {
+        ip: req.ip,
+        hasBody: Buffer.isBuffer(rawBody) && rawBody.length > 0,
+        bodyLength: Buffer.isBuffer(rawBody) ? rawBody.length : 0,
+        hasSig: Boolean(signature),
+        contentType: req.headers["content-type"],
+      },
+      "Chargily webhook: incoming request",
+    );
+
     if (!Buffer.isBuffer(rawBody) || rawBody.length === 0) {
+      logger.warn({ ip: req.ip }, "Chargily webhook: empty body");
       res.status(400).json({ error: "Empty body" });
       return;
     }
 
-    if (!(await verifyWebhookSignature(rawBody, signature))) {
-      logger.warn({ ip: req.ip, hasSig: Boolean(signature) }, "Chargily webhook: bad signature");
+    const sigValid = await verifyWebhookSignature(rawBody, signature);
+    if (!sigValid) {
+      logger.warn(
+        { ip: req.ip, hasSig: Boolean(signature), sigPrefix: signature?.slice(0, 10) },
+        "Chargily webhook: bad signature",
+      );
       res.status(401).json({ error: "Invalid signature" });
       return;
     }

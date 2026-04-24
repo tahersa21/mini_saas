@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
-import { eq, desc } from "drizzle-orm";
-import { db, paymentIntentsTable, systemSettingsTable, auditLogsTable } from "@workspace/db";
+import { eq, desc, and, sql, isNull } from "drizzle-orm";
+import { db, paymentIntentsTable, systemSettingsTable, auditLogsTable, usersTable, plansTable, apiKeysTable } from "@workspace/db";
+import { generateApiKey, encryptApiKey as encryptKey } from "../../lib/crypto";
 import {
   retrieveBalance,
   ChargilyConfigError,
@@ -239,6 +240,127 @@ router.put("/admin/billing/chargily/secrets", async (req, res): Promise<void> =>
 
   const status = await getChargilySecretsStatus();
   res.json({ ...status, webhookUrl: await buildWebhookUrl(req) });
+});
+
+/**
+ * POST /admin/billing/chargily/intents/:id/fulfill
+ * Manually force-fulfill a pending payment intent (admin reconciliation).
+ * Use when the Chargily webhook was not received but payment was confirmed.
+ */
+router.post("/admin/billing/chargily/intents/:id/fulfill", async (req, res): Promise<void> => {
+  const id = parseInt(req.params.id, 10);
+  if (!Number.isInteger(id) || id <= 0) {
+    res.status(400).json({ error: "Invalid intent id" });
+    return;
+  }
+
+  const [intent] = await db
+    .select()
+    .from(paymentIntentsTable)
+    .where(eq(paymentIntentsTable.id, id))
+    .limit(1);
+
+  if (!intent) {
+    res.status(404).json({ error: "Intent not found" });
+    return;
+  }
+  if (intent.status !== "pending") {
+    res.status(400).json({ error: `Intent is already ${intent.status}` });
+    return;
+  }
+
+  // CAS update — mark as paid
+  const updated = await db
+    .update(paymentIntentsTable)
+    .set({ status: "paid", creditedAt: new Date(), webhookReceivedAt: new Date() })
+    .where(and(eq(paymentIntentsTable.id, id), eq(paymentIntentsTable.status, "pending")))
+    .returning({ id: paymentIntentsTable.id, amountUsd: paymentIntentsTable.amountUsd, userId: paymentIntentsTable.userId });
+
+  if (updated.length === 0) {
+    res.status(409).json({ error: "Concurrent update conflict — already processed" });
+    return;
+  }
+
+  const credited = updated[0];
+
+  // Determine purpose from metadata
+  let purpose: "topup" | "plan_upgrade" = "topup";
+  let targetPlanId: number | null = null;
+  try {
+    const meta = intent.metadata ? JSON.parse(intent.metadata) as { purpose?: string; planId?: number } : null;
+    if (meta?.purpose === "plan_upgrade" && Number.isInteger(meta.planId)) {
+      purpose = "plan_upgrade";
+      targetPlanId = meta.planId!;
+    }
+  } catch { /* treat as topup */ }
+
+  if (purpose === "plan_upgrade" && targetPlanId !== null) {
+    const [plan] = await db
+      .select()
+      .from(plansTable)
+      .where(and(eq(plansTable.id, targetPlanId), eq(plansTable.isActive, true)))
+      .limit(1);
+
+    if (!plan) {
+      // Fallback: credit top-up balance
+      await db.update(usersTable)
+        .set({ topupCreditBalance: sql`${usersTable.topupCreditBalance} + ${credited.amountUsd}` })
+        .where(eq(usersTable.id, credited.userId));
+    } else {
+      const existingKeys = await db.select().from(apiKeysTable)
+        .where(and(eq(apiKeysTable.userId, credited.userId), eq(apiKeysTable.isActive, true), isNull(apiKeysTable.organizationId)))
+        .limit(10);
+      const planlessKey = existingKeys.find(k => k.planId === null);
+      const alreadyOnPlan = existingKeys.find(k => k.planId === targetPlanId);
+
+      const now = new Date();
+      const PERIOD_MS = 30 * 24 * 60 * 60 * 1000;
+      const [userRow] = await db.select({ currentPlanId: usersTable.currentPlanId, currentPeriodEnd: usersTable.currentPeriodEnd, currentPeriodStartedAt: usersTable.currentPeriodStartedAt })
+        .from(usersTable).where(eq(usersTable.id, credited.userId)).limit(1);
+      const stillActive = userRow?.currentPlanId === targetPlanId && userRow?.currentPeriodEnd != null && userRow.currentPeriodEnd.getTime() > now.getTime();
+      const periodEnd = new Date((stillActive ? userRow!.currentPeriodEnd! : now).getTime() + PERIOD_MS);
+      const periodStartedAt = stillActive && userRow?.currentPeriodStartedAt ? userRow.currentPeriodStartedAt : now;
+
+      if (alreadyOnPlan) {
+        await db.update(usersTable).set({
+          currentPlanId: targetPlanId, currentPeriodStartedAt: periodStartedAt, currentPeriodEnd: periodEnd,
+          ...(plan.monthlyCredits > 0 ? { creditBalance: sql`credit_balance + ${plan.monthlyCredits}` } : {}),
+        }).where(eq(usersTable.id, credited.userId));
+      } else if (planlessKey) {
+        await db.transaction(async (tx) => {
+          await tx.update(apiKeysTable).set({ planId: targetPlanId }).where(eq(apiKeysTable.id, planlessKey.id));
+          const upd: Record<string, unknown> = { currentPlanId: targetPlanId, currentPeriodStartedAt: periodStartedAt, currentPeriodEnd: periodEnd };
+          if (plan.monthlyCredits > 0) upd["creditBalance"] = sql`credit_balance + ${plan.monthlyCredits}`;
+          await tx.update(usersTable).set(upd).where(eq(usersTable.id, credited.userId));
+        });
+      } else {
+        const { rawKey, keyHash, keyPrefix } = generateApiKey();
+        const keyEncrypted = encryptKey(rawKey);
+        await db.transaction(async (tx) => {
+          await tx.insert(apiKeysTable).values({ userId: credited.userId, planId: targetPlanId, keyPrefix, keyHash, keyEncrypted, name: `${plan.name} Key`, isActive: true });
+          const upd: Record<string, unknown> = { currentPlanId: targetPlanId, currentPeriodStartedAt: periodStartedAt, currentPeriodEnd: periodEnd };
+          if (plan.monthlyCredits > 0) upd["creditBalance"] = sql`credit_balance + ${plan.monthlyCredits}`;
+          await tx.update(usersTable).set(upd).where(eq(usersTable.id, credited.userId));
+        });
+      }
+    }
+  } else {
+    await db.update(usersTable)
+      .set({ topupCreditBalance: sql`${usersTable.topupCreditBalance} + ${credited.amountUsd}` })
+      .where(eq(usersTable.id, credited.userId));
+  }
+
+  await db.insert(auditLogsTable).values({
+    action: "admin.billing.intent.manual_fulfill",
+    actorId: Number(req.authUser!.sub),
+    actorEmail: req.authUser!.email,
+    targetId: credited.id,
+    details: JSON.stringify({ intentId: id, userId: credited.userId, purpose, targetPlanId, amountUsd: credited.amountUsd }),
+    ip: req.ip,
+  });
+
+  logger.info({ intentId: id, userId: credited.userId, purpose, targetPlanId }, "Admin manually fulfilled payment intent");
+  res.json({ ok: true, message: "Intent fulfilled successfully", intentId: id, purpose, targetPlanId });
 });
 
 export default router;
