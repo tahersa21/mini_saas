@@ -6,7 +6,7 @@
  * POST /portal/billing/spaceremit/verify     — verifies payment code, credits account
  * GET  /portal/billing/spaceremit/intents    — lists user's Spaceremit intents
  */
-import { Router, type IRouter, type Request } from "express";
+import { Router, type IRouter } from "express";
 import { eq, desc, sql } from "drizzle-orm";
 import { db, spaceremitPaymentIntentsTable, usersTable, plansTable } from "@workspace/db";
 import { logger } from "../../lib/logger";
@@ -21,15 +21,11 @@ import {
 
 const router: IRouter = Router();
 
-interface AuthedRequest extends Request {
-  user?: { id: number; email: string };
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
 // GET /portal/billing/spaceremit/config
 // ─────────────────────────────────────────────────────────────────────────────
-router.get("/portal/billing/spaceremit/config", async (req: AuthedRequest, res): Promise<void> => {
-  const userId = req.user?.id;
+router.get("/portal/billing/spaceremit/config", async (req, res): Promise<void> => {
+  const userId = req.authUser?.sub ? Number(req.authUser.sub) : null;
   if (!userId) { res.status(401).json({ error: "Unauthorized" }); return; }
 
   try {
@@ -56,8 +52,8 @@ router.get("/portal/billing/spaceremit/config", async (req: AuthedRequest, res):
 // POST /portal/billing/spaceremit/initiate
 // Creates a pending intent and returns the public key + user info for the form.
 // ─────────────────────────────────────────────────────────────────────────────
-router.post("/portal/billing/spaceremit/initiate", async (req: AuthedRequest, res): Promise<void> => {
-  const userId = req.user?.id;
+router.post("/portal/billing/spaceremit/initiate", async (req, res): Promise<void> => {
+  const userId = req.authUser?.sub ? Number(req.authUser.sub) : null;
   if (!userId) { res.status(401).json({ error: "Unauthorized" }); return; }
 
   const { amountUsd, purpose = "topup", planId, planName } = req.body as {
@@ -125,8 +121,8 @@ router.post("/portal/billing/spaceremit/initiate", async (req: AuthedRequest, re
 // Called by the frontend after SP_SUCCESSFUL_PAYMENT fires.
 // Verifies the payment with Spaceremit API and credits the account.
 // ─────────────────────────────────────────────────────────────────────────────
-router.post("/portal/billing/spaceremit/verify", async (req: AuthedRequest, res): Promise<void> => {
-  const userId = req.user?.id;
+router.post("/portal/billing/spaceremit/verify", async (req, res): Promise<void> => {
+  const userId = req.authUser?.sub ? Number(req.authUser.sub) : null;
   if (!userId) { res.status(401).json({ error: "Unauthorized" }); return; }
 
   const { intentId, paymentCode } = req.body as { intentId?: number; paymentCode?: string };
@@ -260,8 +256,8 @@ router.post("/portal/billing/spaceremit/verify", async (req: AuthedRequest, res)
 // ─────────────────────────────────────────────────────────────────────────────
 // GET /portal/billing/spaceremit/intents
 // ─────────────────────────────────────────────────────────────────────────────
-router.get("/portal/billing/spaceremit/intents", async (req: AuthedRequest, res): Promise<void> => {
-  const userId = req.user?.id;
+router.get("/portal/billing/spaceremit/intents", async (req, res): Promise<void> => {
+  const userId = req.authUser?.sub ? Number(req.authUser.sub) : null;
   if (!userId) { res.status(401).json({ error: "Unauthorized" }); return; }
 
   const intents = await db
