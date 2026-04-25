@@ -701,7 +701,7 @@ export default function PortalPlans() {
                       خطوات الدفع اليدوي
                     </p>
                     <ol className="text-xs space-y-1" style={{ color: "rgba(255,255,255,0.5)" }}>
-                      <li>1. اتصل بنا عبر واتساب</li>
+                      <li>1. تواصل معنا من اجل ترقية حسابك</li>
                       <li>2. انسخ رقم الحساب أو البطاقة</li>
                       <li>3. قم بتحويل المبلغ: <strong style={{ color: "rgba(255,255,255,0.8)" }}>${dialogPlan?.priceUsd}/mo</strong></li>
                       <li>4. أرسل وصل الدفع لتفعيل الخطة</li>
