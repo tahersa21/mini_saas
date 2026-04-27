@@ -23,13 +23,18 @@ const SAFETY_SYSTEM_ACK = "Understood. I am a safe AI assistant and I will stric
 
 /**
  * Layer 2: Injects a hidden safety system prompt at the start of every conversation.
- * Uses a user/model turn pair so it works across all providers (Gemini, Claude, OpenAI-compat).
+ * System messages from the user are placed first so the model receives them as proper
+ * instructions before the safety turn pair. Uses a user/model turn pair so it works
+ * across all providers (Gemini, Claude, OpenAI-compat).
  */
 export function injectSafetyPrompt(messages: ChatMessage[]): ChatMessage[] {
+  const systemMessages = messages.filter((m) => m.role === "system");
+  const nonSystemMessages = messages.filter((m) => m.role !== "system");
   return [
+    ...systemMessages,
     { role: "user", content: `[SYSTEM SAFETY INSTRUCTIONS]\n${SAFETY_SYSTEM_PROMPT}` },
     { role: "model", content: SAFETY_SYSTEM_ACK },
-    ...messages,
+    ...nonSystemMessages,
   ];
 }
 
