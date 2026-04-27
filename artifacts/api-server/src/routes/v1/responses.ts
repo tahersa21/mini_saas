@@ -12,6 +12,8 @@ import {
   streamChatWithOpenAICompat,
   streamChatWithMistralRawPredict,
   type ChatMessage,
+  type ToolDefinition,
+  type ToolCall,
 } from "../../lib/vertexai";
 import { calculateChatCost } from "../../lib/billing";
 import { generateRequestId } from "../../lib/crypto";
@@ -25,18 +27,118 @@ import { stripThinkTags, ThinkTagFilter, deductAndLog, isModelInPlan } from "../
 
 const router: IRouter = Router();
 
+// ── Responses API tool format (flat, no nesting under "function") ─────────────
+interface ResponsesApiTool {
+  type: "function";
+  name: string;
+  description?: string;
+  parameters?: Record<string, unknown>;
+  strict?: boolean;
+}
+
+/**
+ * Convert OpenAI Responses API tool format → internal Chat completions format.
+ * Responses API: { type, name, description, parameters }
+ * Chat format:   { type, function: { name, description, parameters } }
+ */
+function convertTools(rawTools: unknown): ToolDefinition[] | undefined {
+  if (!Array.isArray(rawTools) || rawTools.length === 0) return undefined;
+  return (rawTools as ResponsesApiTool[]).map((t) => ({
+    type: "function" as const,
+    function: {
+      name: t.name,
+      description: t.description,
+      parameters: t.parameters,
+    },
+  }));
+}
+
+/**
+ * Extract text content from a Responses API content field which can be:
+ *   - a plain string
+ *   - an array of content parts: [{type:"input_text"|"text", text:"..."}]
+ */
+function extractTextContent(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    return content
+      .filter((p): p is { type: string; text: string } => typeof p === "object" && p !== null && typeof p.text === "string")
+      .map((p) => p.text)
+      .join("");
+  }
+  return "";
+}
+
+/**
+ * Parse the Responses API `input` field into our internal ChatMessage[].
+ * Handles:
+ *   - plain string
+ *   - [{role, content}]  – regular messages
+ *   - [{type:"function_call", id, name, arguments}]  – assistant tool calls
+ *   - [{type:"function_call_output", call_id, output}]  – tool results
+ */
+function parseInput(input: unknown): ChatMessage[] {
+  if (typeof input === "string") {
+    return [{ role: "user", content: input }];
+  }
+
+  if (!Array.isArray(input)) return [];
+
+  const messages: ChatMessage[] = [];
+
+  for (const item of input) {
+    if (!item || typeof item !== "object") continue;
+    const m = item as Record<string, unknown>;
+
+    if (m.type === "function_call") {
+      // Assistant's previous tool call
+      const tc: ToolCall = {
+        id: (m.id as string) || `call_${Date.now()}`,
+        type: "function",
+        function: {
+          name: (m.name as string) || "",
+          arguments: (m.arguments as string) || "{}",
+        },
+      };
+      messages.push({ role: "model", content: null, tool_calls: [tc] });
+    } else if (m.type === "function_call_output") {
+      // Tool result
+      const output = typeof m.output === "string" ? m.output : JSON.stringify(m.output);
+      const msg: ChatMessage = {
+        role: "tool",
+        content: output,
+        tool_call_id: m.call_id as string,
+      };
+      if (typeof m.name === "string") msg.name = m.name;
+      messages.push(msg);
+    } else if (m.role) {
+      // Regular message
+      const role =
+        m.role === "assistant" ? "model" : m.role === "system" ? "system" : "user";
+      messages.push({
+        role: role as ChatMessage["role"],
+        content: extractTextContent(m.content),
+      });
+    }
+  }
+
+  return messages;
+}
+
 /**
  * OpenAI Responses API — used by n8n OpenAI Chat Model node when "Use Responses API" is enabled.
  * Maps to our existing Gemini/Claude/compat chat backend.
  *
  * Request format:
- *   { model, input: string | [{role, content}], stream?: boolean, temperature?, max_output_tokens? }
+ *   { model, input: string | [{role, content}], tools?: [...], stream?: boolean,
+ *     temperature?, max_output_tokens? }
  *
  * Non-streaming response:
- *   { id, object:"response", created_at, model, output:[{type:"message", ...}], usage }
+ *   { id, object:"response", created_at, model, output:[{type:"message"|"function_call", ...}], usage }
  *
  * Streaming response (SSE):
  *   Events: response.created → response.output_text.delta (×N) → response.completed
+ *   (or function_call events when the model uses a tool)
  */
 router.post("/v1/responses", requireApiKey, async (req, res): Promise<void> => {
   const body = req.body as Record<string, unknown>;
@@ -48,19 +150,15 @@ router.post("/v1/responses", requireApiKey, async (req, res): Promise<void> => {
 
   const stream = body.stream === true;
 
-  // Normalise input: can be a plain string OR an array of messages
-  let messages: ChatMessage[];
-  if (typeof body.input === "string") {
-    messages = [{ role: "user", content: body.input }];
-  } else if (Array.isArray(body.input)) {
-    messages = (body.input as Array<{ role?: string; content?: string }>).map((m) => ({
-      role: m.role === "assistant" ? "model" : m.role === "system" ? "system" : "user",
-      content: typeof m.content === "string" ? m.content : "",
-    }));
-  } else {
-    res.status(400).json({ error: "input must be a string or array of messages" });
+  // Parse input messages
+  const messages = parseInput(body.input);
+  if (messages.length === 0) {
+    res.status(400).json({ error: "input must be a non-empty string or array of messages" });
     return;
   }
+
+  // Parse tools (Responses API format → internal format)
+  const tools = convertTools(body.tools);
 
   const temperature = typeof body.temperature === "number" ? body.temperature : undefined;
   const maxOutputTokens =
@@ -74,7 +172,7 @@ router.post("/v1/responses", requireApiKey, async (req, res): Promise<void> => {
   const requestId = req.preassignedRequestId ?? generateRequestId();
   const created = Math.floor(Date.now() / 1000);
 
-  // Plan model check — out-of-plan models are allowed only via top-up credit
+  // Plan model check
   const allowed = apiKey.plan.modelsAllowed;
   const planModel = normalizeToPlanModelId(model);
   const modelInPlan = isModelInPlan(allowed, planModel);
@@ -133,8 +231,8 @@ router.post("/v1/responses", requireApiKey, async (req, res): Promise<void> => {
     return;
   }
 
-  // Layer 3: Keyword content check
-  const contentCheck = checkContent(messages);
+  // Layer 3: Keyword content check (skip tool messages)
+  const contentCheck = checkContent(messages.filter((m) => m.role === "user" || m.role === "model"));
   if (contentCheck.blocked) {
     const violation = await recordViolation(apiKey.userId, contentCheck.category!, {
       apiKeyId: apiKey.id,
@@ -154,7 +252,7 @@ router.post("/v1/responses", requireApiKey, async (req, res): Promise<void> => {
 
   // Layer 2: Inject safety system prompt
   const guardedMessages = injectSafetyPrompt(messages);
-  const opts = { temperature, maxOutputTokens };
+  const opts = { temperature, maxOutputTokens, tools };
   const provider = detectModelProvider(model);
 
   const responseId = `resp_${requestId}`;
@@ -175,6 +273,7 @@ router.post("/v1/responses", requireApiKey, async (req, res): Promise<void> => {
     let streamError: string | null = null;
     let clientDisconnected = false;
     let fullText = "";
+    let finalToolCalls: ToolCall[] | undefined;
     const thinkFilter = new ThinkTagFilter();
     const abortController = new AbortController();
 
@@ -183,20 +282,17 @@ router.post("/v1/responses", requireApiKey, async (req, res): Promise<void> => {
       abortController.abort();
     });
 
-    // response.created
     sendEvent("response.created", {
       type: "response.created",
       response: { id: responseId, object: "response", created_at: created, model, status: "in_progress" },
     });
 
-    // response.output_item.added
     sendEvent("response.output_item.added", {
       type: "response.output_item.added",
       output_index: 0,
       item: { id: itemId, type: "message", status: "in_progress", role: "assistant", content: [] },
     });
 
-    // response.content_part.added
     sendEvent("response.content_part.added", {
       type: "response.content_part.added",
       item_id: itemId,
@@ -244,6 +340,7 @@ router.post("/v1/responses", requireApiKey, async (req, res): Promise<void> => {
           if (event.type === "done") {
             inputTokens = event.inputTokens;
             outputTokens = event.outputTokens;
+            finalToolCalls = event.toolCalls;
           }
         }
       }
@@ -280,51 +377,77 @@ router.post("/v1/responses", requireApiKey, async (req, res): Promise<void> => {
     }
 
     if (!clientDisconnected && !res.writableEnded) {
-      // response.output_text.done
-      sendEvent("response.output_text.done", {
-        type: "response.output_text.done",
-        item_id: itemId,
-        output_index: 0,
-        content_index: 0,
-        text: fullText,
-      });
-
-      // response.output_item.done
-      sendEvent("response.output_item.done", {
-        type: "response.output_item.done",
-        output_index: 0,
-        item: {
-          id: itemId,
-          type: "message",
+      if (finalToolCalls && finalToolCalls.length > 0) {
+        // Model wants to call tools — emit function_call output items
+        const toolOutput = finalToolCalls.map((tc, i) => ({
+          id: tc.id || `call_${i}`,
+          type: "function_call",
+          name: tc.function.name,
+          arguments: tc.function.arguments || "{}",
           status: "completed",
-          role: "assistant",
-          content: [{ type: "output_text", text: fullText }],
-        },
-      });
+        }));
 
-      // response.completed
-      sendEvent("response.completed", {
-        type: "response.completed",
-        response: {
-          id: responseId,
-          object: "response",
-          created_at: created,
-          model,
-          status: "completed",
-          output: [{
+        sendEvent("response.completed", {
+          type: "response.completed",
+          response: {
+            id: responseId,
+            object: "response",
+            created_at: created,
+            model,
+            status: "completed",
+            output: toolOutput,
+            usage: {
+              input_tokens: inputTokens,
+              output_tokens: outputTokens,
+              total_tokens: inputTokens + outputTokens,
+            },
+          },
+        });
+      } else {
+        // Normal text response
+        sendEvent("response.output_text.done", {
+          type: "response.output_text.done",
+          item_id: itemId,
+          output_index: 0,
+          content_index: 0,
+          text: fullText,
+        });
+
+        sendEvent("response.output_item.done", {
+          type: "response.output_item.done",
+          output_index: 0,
+          item: {
             id: itemId,
             type: "message",
             status: "completed",
             role: "assistant",
             content: [{ type: "output_text", text: fullText }],
-          }],
-          usage: {
-            input_tokens: inputTokens,
-            output_tokens: outputTokens,
-            total_tokens: inputTokens + outputTokens,
           },
-        },
-      });
+        });
+
+        sendEvent("response.completed", {
+          type: "response.completed",
+          response: {
+            id: responseId,
+            object: "response",
+            created_at: created,
+            model,
+            status: "completed",
+            output: [{
+              id: itemId,
+              type: "message",
+              status: "completed",
+              role: "assistant",
+              content: [{ type: "output_text", text: fullText }],
+            }],
+            usage: {
+              input_tokens: inputTokens,
+              output_tokens: outputTokens,
+              total_tokens: inputTokens + outputTokens,
+            },
+          },
+        });
+      }
 
       res.end();
     }
@@ -332,7 +455,7 @@ router.post("/v1/responses", requireApiKey, async (req, res): Promise<void> => {
   }
 
   // ── NON-STREAMING PATH ────────────────────────────────────────────────────
-  let chatResult: { content: string; inputTokens: number; outputTokens: number };
+  let chatResult: { content: string; inputTokens: number; outputTokens: number; toolCalls?: ToolCall[] };
   try {
     chatResult =
       provider === "gemini"
@@ -361,6 +484,33 @@ router.post("/v1/responses", requireApiKey, async (req, res): Promise<void> => {
     return;
   }
 
+  // If model wants to call tools, return function_call output items
+  if (chatResult.toolCalls && chatResult.toolCalls.length > 0) {
+    const toolOutput = chatResult.toolCalls.map((tc, i) => ({
+      id: tc.id || `call_${i}`,
+      type: "function_call",
+      name: tc.function.name,
+      arguments: tc.function.arguments || "{}",
+      status: "completed",
+    }));
+
+    res.json({
+      id: responseId,
+      object: "response",
+      created_at: created,
+      model,
+      status: "completed",
+      output: toolOutput,
+      usage: {
+        input_tokens: chatResult.inputTokens,
+        output_tokens: chatResult.outputTokens,
+        total_tokens: chatResult.inputTokens + chatResult.outputTokens,
+      },
+    });
+    return;
+  }
+
+  // Normal text response
   res.json({
     id: responseId,
     object: "response",
