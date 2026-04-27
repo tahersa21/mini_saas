@@ -54,7 +54,7 @@ router.post("/v1/responses", requireApiKey, async (req, res): Promise<void> => {
     messages = [{ role: "user", content: body.input }];
   } else if (Array.isArray(body.input)) {
     messages = (body.input as Array<{ role?: string; content?: string }>).map((m) => ({
-      role: m.role === "assistant" ? "model" : "user",
+      role: m.role === "assistant" ? "model" : m.role === "system" ? "system" : "user",
       content: typeof m.content === "string" ? m.content : "",
     }));
   } else {
