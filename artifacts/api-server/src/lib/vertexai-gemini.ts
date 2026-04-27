@@ -138,6 +138,43 @@ function convertMessagesForGemini(messages: ChatMessage[]): {
   };
 }
 
+/**
+ * Gemini's function-calling API supports only a subset of JSON Schema.
+ * Strip meta-fields that Gemini rejects (e.g. $schema, $id, additionalProperties).
+ */
+function sanitizeGeminiParameters(
+  params: Record<string, unknown> | undefined,
+): Record<string, unknown> | undefined {
+  if (!params) return undefined;
+
+  const UNSUPPORTED = new Set([
+    "$schema", "$id", "$ref", "$comment", "$defs",
+    "additionalProperties", "exclusiveMinimum", "exclusiveMaximum",
+    "not", "if", "then", "else", "allOf", "anyOf", "oneOf",
+  ]);
+
+  function sanitize(obj: Record<string, unknown>): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(obj)) {
+      if (UNSUPPORTED.has(k)) continue;
+      if (v && typeof v === "object" && !Array.isArray(v)) {
+        out[k] = sanitize(v as Record<string, unknown>);
+      } else if (Array.isArray(v)) {
+        out[k] = v.map((el) =>
+          el && typeof el === "object" && !Array.isArray(el)
+            ? sanitize(el as Record<string, unknown>)
+            : el,
+        );
+      } else {
+        out[k] = v;
+      }
+    }
+    return out;
+  }
+
+  return sanitize(params);
+}
+
 function buildGeminiToolsConfig(
   tools?: ToolDefinition[],
   toolChoice?: ToolChoice,
@@ -148,7 +185,7 @@ function buildGeminiToolsConfig(
       functionDeclarations: tools.map((t) => ({
         name: t.function.name,
         description: t.function.description,
-        parameters: t.function.parameters,
+        parameters: sanitizeGeminiParameters(t.function.parameters),
       })),
     }];
   }
