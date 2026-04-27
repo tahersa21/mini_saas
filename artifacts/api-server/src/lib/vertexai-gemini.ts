@@ -102,7 +102,7 @@ function convertMessagesForGemini(messages: ChatMessage[]): {
         role: "user",
         parts: [{
           functionResponse: {
-            name: m.name ?? m.tool_call_id ?? "tool",
+            name: m.name || m.tool_call_id || "tool_result",
             response: responseObj,
           },
         }],

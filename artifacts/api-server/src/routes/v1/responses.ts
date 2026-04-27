@@ -76,6 +76,9 @@ function extractTextContent(content: unknown): string {
  *   - [{role, content}]  – regular messages
  *   - [{type:"function_call", id, name, arguments}]  – assistant tool calls
  *   - [{type:"function_call_output", call_id, output}]  – tool results
+ *
+ * Gemini requires functionResponse.name = the function's NAME (not the call ID).
+ * We build a call_id → function_name map from function_call items first.
  */
 function parseInput(input: unknown): ChatMessage[] {
   if (typeof input === "string") {
@@ -83,6 +86,16 @@ function parseInput(input: unknown): ChatMessage[] {
   }
 
   if (!Array.isArray(input)) return [];
+
+  // First pass: build call_id → function_name map so tool results can carry the correct name
+  const callIdToName = new Map<string, string>();
+  for (const item of input) {
+    if (!item || typeof item !== "object") continue;
+    const m = item as Record<string, unknown>;
+    if (m.type === "function_call" && typeof m.id === "string" && typeof m.name === "string") {
+      callIdToName.set(m.id, m.name);
+    }
+  }
 
   const messages: ChatMessage[] = [];
 
@@ -102,14 +115,16 @@ function parseInput(input: unknown): ChatMessage[] {
       };
       messages.push({ role: "model", content: null, tool_calls: [tc] });
     } else if (m.type === "function_call_output") {
-      // Tool result
+      // Tool result — look up function name by call_id for Gemini's functionResponse.name
       const output = typeof m.output === "string" ? m.output : JSON.stringify(m.output);
+      const callId = m.call_id as string;
+      const funcName = callIdToName.get(callId) ?? (m.name as string | undefined);
       const msg: ChatMessage = {
         role: "tool",
         content: output,
-        tool_call_id: m.call_id as string,
+        tool_call_id: callId,
+        name: funcName,
       };
-      if (typeof m.name === "string") msg.name = m.name;
       messages.push(msg);
     } else if (m.role) {
       // Regular message
