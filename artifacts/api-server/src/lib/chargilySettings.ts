@@ -15,6 +15,7 @@ const DEFAULTS = {
 } as const;
 
 export const CHARGILY_ENABLED_SETTING = "chargily_enabled";
+export const CHARGILY_MODE_SETTING = "chargily_mode";
 
 async function readNumeric(key: string, fallback: number): Promise<number> {
   const [row] = await db
@@ -49,13 +50,18 @@ export async function getChargilySettings(): Promise<{
   mode: "test" | "live";
   enabled: boolean;
 }> {
-  const [rate, min, max, enabled] = await Promise.all([
+  const [rate, min, max, enabled, modeRow] = await Promise.all([
     readNumeric("chargily_dzd_to_usd_rate", DEFAULTS.dzd_to_usd_rate),
     readNumeric("chargily_min_topup_dzd", DEFAULTS.min_topup_dzd),
     readNumeric("chargily_max_topup_dzd", DEFAULTS.max_topup_dzd),
     readEnabled(),
+    db.select({ value: systemSettingsTable.value })
+      .from(systemSettingsTable)
+      .where(eq(systemSettingsTable.key, CHARGILY_MODE_SETTING))
+      .limit(1),
   ]);
-  const mode = (process.env.CHARGILY_MODE ?? "test").toLowerCase() === "live" ? "live" : "test";
+  const dbMode = modeRow[0]?.value;
+  const mode = (dbMode ?? process.env.CHARGILY_MODE ?? "test").toLowerCase() === "live" ? "live" : "test";
   return { dzdToUsdRate: rate, minTopupDzd: min, maxTopupDzd: max, mode, enabled };
 }
 

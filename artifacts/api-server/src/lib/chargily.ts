@@ -134,14 +134,15 @@ interface RequestOptions {
   /** Number of retries on 5xx / network errors. Default 2 (so 3 attempts total). */
   retries?: number;
   signal?: AbortSignal;
+  mode?: ChargilyMode;
 }
 
 async function chargilyRequest<T>(
   path: string,
   opts: RequestOptions = {},
 ): Promise<T> {
-  const { method = "GET", body, query, retries = 2, signal } = opts;
-  const baseUrl = getChargilyBaseUrl();
+  const { method = "GET", body, query, retries = 2, signal, mode } = opts;
+  const baseUrl = getChargilyBaseUrl(mode ?? getMode());
   const secretKey = await getSecretKey();
 
   const url = new URL(`${baseUrl}${path}`);
@@ -237,12 +238,12 @@ export interface CreateCustomerInput {
   metadata?: Record<string, unknown>;
 }
 
-export async function createCustomer(input: CreateCustomerInput): Promise<ChargilyCustomer> {
-  return chargilyRequest<ChargilyCustomer>("/customers", { method: "POST", body: { ...input } });
+export async function createCustomer(input: CreateCustomerInput, mode?: ChargilyMode): Promise<ChargilyCustomer> {
+  return chargilyRequest<ChargilyCustomer>("/customers", { method: "POST", body: { ...input }, mode });
 }
 
-export async function retrieveCustomer(id: string): Promise<ChargilyCustomer> {
-  return chargilyRequest<ChargilyCustomer>(`/customers/${encodeURIComponent(id)}`);
+export async function retrieveCustomer(id: string, mode?: ChargilyMode): Promise<ChargilyCustomer> {
+  return chargilyRequest<ChargilyCustomer>(`/customers/${encodeURIComponent(id)}`, { mode });
 }
 
 // ── Checkouts ────────────────────────────────────────────────────────────────
@@ -285,12 +286,12 @@ export interface CreateCheckoutInput {
   metadata?: Record<string, unknown>;
 }
 
-export async function createCheckout(input: CreateCheckoutInput): Promise<ChargilyCheckout> {
-  return chargilyRequest<ChargilyCheckout>("/checkouts", { method: "POST", body: { ...input } });
+export async function createCheckout(input: CreateCheckoutInput, mode?: ChargilyMode): Promise<ChargilyCheckout> {
+  return chargilyRequest<ChargilyCheckout>("/checkouts", { method: "POST", body: { ...input }, mode });
 }
 
-export async function retrieveCheckout(id: string): Promise<ChargilyCheckout> {
-  return chargilyRequest<ChargilyCheckout>(`/checkouts/${encodeURIComponent(id)}`);
+export async function retrieveCheckout(id: string, mode?: ChargilyMode): Promise<ChargilyCheckout> {
+  return chargilyRequest<ChargilyCheckout>(`/checkouts/${encodeURIComponent(id)}`, { mode });
 }
 
 // ── Balance ──────────────────────────────────────────────────────────────────

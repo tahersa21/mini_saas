@@ -82,7 +82,7 @@ router.post("/portal/billing/topup", async (req, res): Promise<void> => {
       description: `AI Gateway top-up · user #${userId} · ${amountInt} DZD → $${amountUsd.toFixed(2)} credits`,
       pass_fees_to_customer: true,
       metadata: { userId, amountUsd, exchangeRate: settings.dzdToUsdRate },
-    });
+    }, settings.mode);
   } catch (err) {
     if (err instanceof ChargilyConfigError) {
       logger.error({ err }, "Chargily not configured");
@@ -200,7 +200,7 @@ router.post("/portal/billing/plan-checkout", async (req, res): Promise<void> => 
       description: `AI Gateway · ${plan.name} plan · user #${userId} · ${amountDzd} DZD`,
       pass_fees_to_customer: true,
       metadata: { userId, planId: pid, purpose: "plan_upgrade", amountUsd, exchangeRate: settings.dzdToUsdRate },
-    });
+    }, settings.mode);
   } catch (err) {
     if (err instanceof ChargilyConfigError) {
       logger.error({ err }, "Chargily not configured");

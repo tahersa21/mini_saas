@@ -11,7 +11,7 @@ import {
   CHARGILY_SECRET_KEY_SETTING,
   CHARGILY_WEBHOOK_SECRET_SETTING,
 } from "../../lib/chargily";
-import { getChargilySettings, CHARGILY_ENABLED_SETTING } from "../../lib/chargilySettings";
+import { getChargilySettings, CHARGILY_ENABLED_SETTING, CHARGILY_MODE_SETTING } from "../../lib/chargilySettings";
 import { encryptApiKey } from "../../lib/crypto";
 import { getSettingValue } from "./settings";
 import { logger } from "../../lib/logger";
@@ -89,6 +89,7 @@ router.post("/admin/billing/chargily/settings", async (req, res): Promise<void> 
     dzdToUsdRate?: unknown;
     minTopupDzd?: unknown;
     maxTopupDzd?: unknown;
+    mode?: unknown;
   };
 
   const updates: { key: string; value: string }[] = [];
@@ -124,6 +125,16 @@ router.post("/admin/billing/chargily/settings", async (req, res): Promise<void> 
       return;
     }
     updates.push({ key: CHARGILY_ENABLED_SETTING, value: truthy ? "true" : "false" });
+  }
+
+  // Optional `mode` toggle — "live" or "test".
+  const modeRaw = (req.body as { mode?: unknown }).mode;
+  if (modeRaw !== undefined) {
+    if (modeRaw !== "live" && modeRaw !== "test") {
+      res.status(400).json({ error: "mode must be 'live' or 'test'" });
+      return;
+    }
+    updates.push({ key: CHARGILY_MODE_SETTING, value: modeRaw });
   }
 
   for (const { key, value } of updates) {

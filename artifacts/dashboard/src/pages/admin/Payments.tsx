@@ -43,8 +43,10 @@ function ChargilySecretsCard() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [togglingEnabled, setTogglingEnabled] = useState(false);
+  const [togglingMode, setTogglingMode] = useState(false);
   const [state, setState] = useState<ChargilySecretsState | null>(null);
   const [enabled, setEnabled] = useState<boolean>(true);
+  const [mode, setMode] = useState<"test" | "live">("test");
   const [secretKey, setSecretKey] = useState("");
   const [webhookSecret, setWebhookSecret] = useState("");
 
@@ -59,8 +61,9 @@ function ChargilySecretsCard() {
       const data = (await secretsRes.json()) as ChargilySecretsState;
       setState(data);
       if (settingsRes.ok) {
-        const s = (await settingsRes.json()) as { enabled?: boolean };
+        const s = (await settingsRes.json()) as { enabled?: boolean; mode?: "test" | "live" };
         setEnabled(s.enabled !== false);
+        setMode(s.mode ?? "test");
       }
     } catch {
       toast({ title: "Error", description: "Could not load Chargily settings", variant: "destructive" });
@@ -91,6 +94,27 @@ function ChargilySecretsCard() {
       toast({ title: "Error", description: "Failed to update", variant: "destructive" });
     } finally {
       setTogglingEnabled(false);
+    }
+  };
+
+  const handleToggleMode = async (live: boolean) => {
+    const newMode = live ? "live" : "test";
+    const prev = mode;
+    setMode(newMode);
+    setTogglingMode(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/admin/billing/chargily/settings`, {
+        method: "POST", credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: newMode }),
+      });
+      if (!res.ok) throw new Error("Failed");
+      toast({ title: "Mode updated", description: `Chargily is now in ${newMode.toUpperCase()} mode.` });
+    } catch {
+      setMode(prev);
+      toast({ title: "Error", description: "Failed to update mode", variant: "destructive" });
+    } finally {
+      setTogglingMode(false);
     }
   };
 
@@ -168,11 +192,14 @@ function ChargilySecretsCard() {
             <div className="rounded-md border bg-muted/30 p-3 text-sm">
               <div className="flex items-center justify-between">
                 <span className="font-medium">Mode</span>
-                <span className={state.mode === "live" ? "text-amber-600 font-semibold" : "text-muted-foreground"}>
-                  {state.mode.toUpperCase()}
-                </span>
+                <div className="flex items-center gap-3">
+                  <span className={mode === "live" ? "text-amber-600 font-semibold" : "text-muted-foreground"}>
+                    {mode.toUpperCase()}
+                  </span>
+                  <Switch checked={mode === "live"} onCheckedChange={handleToggleMode} disabled={togglingMode} data-testid="switch-chargily-mode" />
+                </div>
               </div>
-              <p className="text-xs text-muted-foreground mt-1">Controlled by the <code>CHARGILY_MODE</code> environment variable.</p>
+              <p className="text-xs text-muted-foreground mt-1">Toggle to switch between test and live mode.</p>
             </div>
 
             <div className="space-y-2">
