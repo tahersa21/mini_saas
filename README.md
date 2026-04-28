@@ -12,7 +12,7 @@
 
 | الميزة | التفاصيل |
 |--------|---------|
-| **وكيل API موحَّد** | `/v1/chat/completions` · `/v1/responses` · `/v1/generate` · `/v1/video` · SSE Streaming |
+| **وكيل API موحَّد** | `/v1/chat/completions` · `/v1/responses` (مع دعم كامل للأدوات/Tools) · `/v1/generate` · `/v1/video` · SSE Streaming |
 | **25 نموذج حي** | Gemini 2.5 + 3.x + Imagen + Veo + Grok + DeepSeek + Kimi + MiniMax + Gemma + GLM-5 + Mistral |
 | **فوترة تلقائية** | 1.1× markup، حساب دقيق per-token/image/second، DB cache 5 min |
 | **نظام رصيد مزدوج** | رصيد اشتراك (مقيَّد بخطة) + رصيد إضافي (مفتوح لكل النماذج، لا ينتهي). الخصم تلقائي: اشتراك أولاً ثم إضافي للنماذج داخل الخطة، وإضافي فقط للنماذج خارج الخطة |
@@ -311,6 +311,32 @@ pnpm run build
 
 # 2. تشغيل API Server (PORT مطلوب)
 PORT=8081 pnpm --filter @workspace/api-server run start
+```
+
+---
+
+## التحديثات الأخيرة
+
+### دعم الأدوات الكامل في `/v1/responses` (أبريل 2026)
+
+يدعم مسار `/v1/responses` الآن **استدعاء الأدوات (Function Calling)** بشكل كامل مع نماذج Gemini، مما يتيح التكامل مع منصات مثل **n8n** (عند تفعيل "Use Responses API"):
+
+| الإصلاح | التفاصيل |
+|---------|---------|
+| **حفظ دور `system`** | لم يعد دور `system` يُحوَّل إلى `user` — يُمرَّر بشكل صحيح للنموذج |
+| **دعم الأدوات كاملاً** | يُحلَّل `tools` و`tool_choice`، وتُحوَّل `function_call` items إلى تعليمات النموذج |
+| **معالجة نتائج الأدوات** | `function_call_output` تُعيد اسم الدالة الصحيح (لا الـ call_id) لـ Gemini |
+| **تنظيف JSON Schema** | يُزيل الحقول غير المدعومة (`$schema`، `additionalProperties`، إلخ) قبل إرسالها لـ Gemini |
+| **ترتيب رسائل النظام** | رسائل `system` دائماً قبل safety injection لتوافق كامل مع Gemini |
+
+**دورة عمل n8n الكاملة الآن:**
+```
+1. n8n يُرسل الطلب + أداة (Google Sheets مثلاً)
+2. Gateway يُمرر الأداة للنموذج بعد تنظيف JSON Schema
+3. النموذج يستدعي الأداة → Gateway يُعيد استجابة بتنسيق Responses API
+4. n8n ينفّذ الأداة ويُرسل النتيجة كـ function_call_output
+5. Gateway يبحث عن اسم الدالة من call_id ويُرسله لـ Gemini بشكل صحيح
+6. Gemini يولّد الرد النهائي ✅
 ```
 
 ---
