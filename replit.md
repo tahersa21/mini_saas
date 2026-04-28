@@ -312,6 +312,36 @@ Stripe was previously dismissed; not in use. Do **not** hardcode any payment cre
 
 ## Recent Changes (Apr 2026)
 
+### Session 43 — Responses API: Tool Calling + Gemini Fixes
+
+**Problem:** n8n AI Agent node (with "Use Responses API" enabled) was failing at every stage of tool use with Gemini models.
+
+**Fixes applied:**
+
+1. **System role mapping** (`routes/v1/responses.ts`):
+   - `system` role in Responses API input was being converted to `user` — now correctly preserved as `system`.
+
+2. **`injectSafetyPrompt` ordering** (`lib/guardrails.ts`):
+   - Safety prompt (user+model pair) was being injected before the user's `system` message. Now system messages are always placed first, followed by the safety injection — compatible with Gemini and OpenAI-compat providers.
+
+3. **Full tool/function calling support** (`routes/v1/responses.ts`):
+   - `/v1/responses` now fully parses Responses API tool format (`tools`, `tool_choice`).
+   - `function_call` input items → converted to `model` role with `tool_calls[]`.
+   - `function_call_output` input items → converted to `tool` role with output content.
+   - Response includes tool calls in Responses API format (`{type:"function_call", id, name, arguments}`).
+
+4. **Gemini `$schema` sanitization** (`lib/vertexai-gemini.ts`):
+   - Gemini rejects JSON Schema fields: `$schema`, `$id`, `additionalProperties`, `exclusiveMinimum/Maximum`, `$defs`, `not`, `if/then/else`, `allOf/anyOf/oneOf`.
+   - Added `sanitizeGeminiParameters()` that strips these fields recursively before passing to Gemini.
+   - Applied to both `/v1/chat` and `/v1/responses`.
+
+5. **Function response name lookup** (`routes/v1/responses.ts` + `lib/vertexai-gemini.ts`):
+   - Gemini requires `functionResponse.name` = the **function name** (e.g. `"Get_rows_in_sheet"`), not the call ID.
+   - `parseInput()` now does a first pass to build a `Map<call_id → function_name>` from `function_call` items, then uses the correct name when processing `function_call_output` items.
+   - Fallback chain in `convertMessagesForGemini` changed from `??` to `||` to handle empty strings safely.
+
+---
+
 ### Session 42 — Performance Fix: FCP/LCP Regression
 
 **Root cause of PageSpeed drop (70 → 65):**
